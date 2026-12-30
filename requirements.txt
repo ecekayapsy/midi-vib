@@ -1,0 +1,8 @@
+mediapipe>=0.10.9
+opencv-python
+mido
+python-rtmidi
+PySide6
+pyqtgraph
+numpy
+scipy
