@@ -28,7 +28,7 @@ import pyqtgraph as pg
 
 from config import AppConfig
 from capture import HandTracker, HandFrame
-from motion_analysis import VibratoDetector, ModWheelMapper
+from motion_analysis import VibratoDetector, ModWheelMapper, ALL_SOURCES
 from midi_io import MidiEngine
 
 
@@ -172,7 +172,7 @@ class MainWindow(QMainWindow):
 
         grid.addWidget(QLabel("Source:"), row, 0)
         source_combo = QComboBox()
-        source_combo.addItems(["wrist_angle", "wrist_y", "wrist_x"])
+        source_combo.addItems(ALL_SOURCES)
         source_combo.setCurrentText(cfg.source)
         source_combo.currentTextChanged.connect(lambda v: setattr(cfg, "source", v))
         grid.addWidget(source_combo, row, 1); row += 1
@@ -215,7 +215,7 @@ class MainWindow(QMainWindow):
 
         grid.addWidget(QLabel("Source:"), row, 0)
         source_combo = QComboBox()
-        source_combo.addItems(["wrist_y", "wrist_x", "wrist_angle"])
+        source_combo.addItems(ALL_SOURCES)
         source_combo.setCurrentText(cfg.source)
         source_combo.currentTextChanged.connect(lambda v: setattr(cfg, "source", v))
         grid.addWidget(source_combo, row, 1); row += 1

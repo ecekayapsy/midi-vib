@@ -23,19 +23,40 @@ from scipy.signal import butter, sosfiltfilt
 from capture import HandFrame, WRIST, MIDDLE_MCP
 
 
+# Landmark groups that can be averaged into one position.
+# MediaPipe indices: 0 wrist; 4/8/12/16/20 fingertips; 5/9/13/17 finger MCP knuckles.
+LANDMARK_GROUPS = {
+    "wrist": [0],
+    "fingertips": [4, 8, 12, 16, 20],
+    "fingertips_no_thumb": [8, 12, 16, 20],
+    "knuckles": [5, 9, 13, 17],          # base of the fingers: stable, ignores finger curl
+    "palm": [0, 5, 9, 13, 17],           # wrist + knuckles: the rigid part of the hand
+    "all": list(range(21)),
+}
+
+# Every position source is "<group>_<axis>", e.g. "fingertips_y", "palm_x".
+POSITION_SOURCES = [f"{g}_{a}" for g in LANDMARK_GROUPS for a in ("y", "x")]
+ALL_SOURCES = ["wrist_angle"] + POSITION_SOURCES
+
+
+def _group_mean(lm, group: str, axis: int) -> float:
+    idx = LANDMARK_GROUPS[group]
+    return sum(lm[i][axis] for i in idx) / len(idx)
+
+
 def extract_scalar(frame: HandFrame, source: str):
     """Reduce a HandFrame's landmarks to a single float per `source` mode."""
     if frame.landmarks is None:
         return None
     lm = frame.landmarks
-    if source == "wrist_y":
-        return lm[WRIST][1]
-    if source == "wrist_x":
-        return lm[WRIST][0]
     if source == "wrist_angle":
         wx, wy, _ = lm[WRIST]
         mx, my, _ = lm[MIDDLE_MCP]
         return math.atan2(my - wy, mx - wx)
+    # position sources: "<group>_<x|y>"
+    group, _, axis_name = source.rpartition("_")
+    if group in LANDMARK_GROUPS and axis_name in ("x", "y"):
+        return _group_mean(lm, group, 0 if axis_name == "x" else 1)
     raise ValueError(f"Unknown source: {source}")
 
 
