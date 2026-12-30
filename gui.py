@@ -20,7 +20,7 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QGridLayout, QGroupBox, QHBoxLayout,
+    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout,
     QLabel, QMainWindow, QPushButton, QSlider, QSpinBox, QTabWidget,
     QVBoxLayout, QWidget,
 )
@@ -30,6 +30,7 @@ from config import AppConfig
 from capture import HandTracker, HandFrame
 from motion_analysis import VibratoDetector, ModWheelMapper, ALL_SOURCES
 from midi_io import MidiEngine
+from vibrato_pitchbend import VibratoPitchBend
 
 
 def slider_row(label_text, minimum, maximum, initial, decimals=0, step=1):
@@ -67,6 +68,7 @@ class MainWindow(QMainWindow):
 
         self.midi_engine = None
         self.tracker = None
+        self.vibrato_lfo = None
         self.vibrato_detector = VibratoDetector(self.app_config.vibrato)
         self.modwheel_mapper = ModWheelMapper(self.app_config.modwheel)
 
@@ -190,6 +192,31 @@ class MainWindow(QMainWindow):
         row = self._add_slider(grid, row, "Release (ms)", 1, 500, cfg.release_ms, 0,
                                  lambda v: setattr(cfg, "release_ms", v))
 
+        grid.addWidget(QLabel("Output:"), row, 0)
+        out_combo = QComboBox()
+        out_combo.addItems(["Pitch bend", "CC"])
+        out_combo.setCurrentIndex(0 if cfg.output == "pitchbend" else 1)
+        out_combo.currentIndexChanged.connect(
+            lambda i: setattr(cfg, "output", "pitchbend" if i == 0 else "cc"))
+        grid.addWidget(out_combo, row, 1); row += 1
+
+        row = self._add_slider(grid, row, "Depth (cents)", 0, 200, cfg.depth_cents, 0,
+                                 lambda v: setattr(cfg, "depth_cents", v))
+
+        follow_cb = QCheckBox("Follow my wobble speed")
+        follow_cb.setChecked(cfg.follow_rate)
+        follow_cb.toggled.connect(lambda v: setattr(cfg, "follow_rate", v))
+        grid.addWidget(follow_cb, row, 0, 1, 2); row += 1
+
+        row = self._add_slider(grid, row, "Fixed rate (Hz)", 2.0, 10.0, cfg.rate_hz, 1,
+                                 lambda v: setattr(cfg, "rate_hz", v))
+
+        grid.addWidget(QLabel("Synth bend range (semitones):"), row, 0)
+        range_spin = QDoubleSpinBox(); range_spin.setRange(0.5, 48.0)
+        range_spin.setSingleStep(0.5); range_spin.setValue(cfg.bend_range_semitones)
+        range_spin.valueChanged.connect(lambda v: setattr(cfg, "bend_range_semitones", v))
+        grid.addWidget(range_spin, row, 1); row += 1
+
         grid.addWidget(QLabel("CC number:"), row, 0)
         cc_spin = QSpinBox(); cc_spin.setRange(0, 127); cc_spin.setValue(cfg.cc_number)
         cc_spin.valueChanged.connect(lambda v: setattr(cfg, "cc_number", v))
@@ -270,7 +297,7 @@ class MainWindow(QMainWindow):
 
     # ---------------------------------------------------------- lifecycle
     def _on_start_stop(self):
-        if self.tracker is None:
+        if self.midi_engine is None:
             self._start()
         else:
             self._stop()
@@ -286,6 +313,12 @@ class MainWindow(QMainWindow):
             self.midi_engine = None
             return
 
+        self.vibrato_lfo = VibratoPitchBend(self.midi_engine, self.app_config.vibrato)
+        self.vibrato_lfo.start()
+
+        # MIDI passthrough is now live. The camera is optional: if it fails,
+        # notes keep flowing and we just report the problem.
+        camera_error = None
         try:
             self.tracker = HandTracker(
                 on_frame=self._on_hand_frame,
@@ -294,19 +327,25 @@ class MainWindow(QMainWindow):
             )
             self.tracker.start()
         except Exception as e:
-            self.status_label.setText(f"Camera error: {e}")
-            self.midi_engine.close()
-            self.midi_engine = None
+            camera_error = str(e)
             self.tracker = None
-            return
 
         self.start_button.setText("Stop")
-        self.status_label.setText("Running")
+        if camera_error:
+            self.status_label.setText(
+                f"MIDI passthrough running, but camera/hand tracking failed: {camera_error}"
+            )
+            self.status_label.setWordWrap(True)
+        else:
+            self.status_label.setText("Running")
 
     def _stop(self):
         if self.tracker:
             self.tracker.stop()
             self.tracker = None
+        if self.vibrato_lfo:
+            self.vibrato_lfo.stop()
+            self.vibrato_lfo = None
         if self.midi_engine:
             self.midi_engine.close()
             self.midi_engine = None
@@ -325,10 +364,14 @@ class MainWindow(QMainWindow):
         self.state.vibrato_cc = vibrato_cc
         self.state.modwheel_cc = modwheel_cc
 
+        lfo = self.vibrato_lfo
+        if lfo:
+            lfo.set_input(vibrato_cc / 127.0, self.vibrato_detector.estimated_freq)
+
         if self.midi_engine:
             vcfg = self.app_config.vibrato
             mcfg = self.app_config.modwheel
-            if vcfg.enabled:
+            if vcfg.enabled and vcfg.output == "cc":
                 self.midi_engine.send_cc(vcfg.channel, vcfg.cc_number, vibrato_cc)
             if mcfg.enabled:
                 self.midi_engine.send_cc(mcfg.channel, mcfg.cc_number, modwheel_cc)

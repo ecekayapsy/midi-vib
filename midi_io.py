@@ -57,6 +57,10 @@ class MidiEngine:
         self._writer_thread.start()
 
     def close(self):
+        # Let queued messages (e.g. final note-offs / pitch-bend reset) go out first.
+        deadline = time.time() + 0.3
+        while not self._out_queue.empty() and time.time() < deadline:
+            time.sleep(0.005)
         self._stop_event.set()
         if self._writer_thread:
             self._writer_thread.join(timeout=1.0)

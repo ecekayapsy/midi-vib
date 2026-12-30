@@ -95,6 +95,10 @@ class VibratoDetector:
         )
         self._baseline = None  # slow running average, subtracted to remove drift
 
+        # Dominant wobble frequency measured from the hand (Hz), smoothed.
+        self.estimated_freq = 5.5
+        self._last_ts = None
+
     def reset(self):
         self._buffer.clear()
         self._baseline = None
@@ -103,6 +107,15 @@ class VibratoDetector:
         """Call once per camera frame. Returns the current CC value (0-127)."""
         cfg = self.config
         value = extract_scalar(frame, cfg.source)
+
+        # Track the real camera frame rate: the filter and the frequency
+        # estimate are only correct if they know the true sample rate.
+        if self._last_ts is not None:
+            dt = frame.timestamp - self._last_ts
+            if 0.005 < dt < 0.5:
+                self.sample_rate_hz = 0.95 * self.sample_rate_hz + 0.05 * (1.0 / dt)
+                self._smoother.sample_rate_hz = self.sample_rate_hz
+        self._last_ts = frame.timestamp
 
         if value is None:
             # No hand detected this frame -- decay toward zero rather than
@@ -122,6 +135,7 @@ class VibratoDetector:
         )
         centered = value - self._baseline
 
+        arr = None
         if len(self._buffer) < self.buffer_len:
             envelope = 0.0
         else:
@@ -131,12 +145,28 @@ class VibratoDetector:
         envelope *= cfg.gain
         if envelope < cfg.gate:
             envelope = 0.0
+        elif arr is not None:
+            # Real wobble present: refine the frequency estimate.
+            f = self._estimate_freq(arr, cfg.band_low, cfg.band_high)
+            if f is not None:
+                self.estimated_freq = 0.85 * self.estimated_freq + 0.15 * f
         envelope = min(envelope, 1.0)
 
         self._smoother.attack_ms = cfg.attack_ms
         self._smoother.release_ms = cfg.release_ms
         smoothed = self._smoother.process(envelope)
         return int(round(smoothed * 127))
+
+    def _estimate_freq(self, arr: np.ndarray, low: float, high: float):
+        """Dominant frequency (Hz) inside [low, high] via a zero-padded FFT."""
+        x = (arr - arr.mean()) * np.hanning(len(arr))
+        nfft = 512
+        spec = np.abs(np.fft.rfft(x, nfft))
+        freqs = np.fft.rfftfreq(nfft, 1.0 / self.sample_rate_hz)
+        mask = (freqs >= low) & (freqs <= high)
+        if not mask.any() or spec[mask].max() <= 0:
+            return None
+        return float(freqs[mask][np.argmax(spec[mask])])
 
     def _bandpass_envelope(self, arr: np.ndarray, low: float, high: float) -> float:
         nyq = self.sample_rate_hz / 2.0

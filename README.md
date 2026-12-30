@@ -91,3 +91,17 @@ main.py              Entry point
   wider frequency band as a tradeoff.
 - MPE (per-finger pitch bend) is a substantially harder follow-on project
   — see the discussion in chat. Not implemented here.
+
+## Vibrato output: pitch bend (default) or CC
+
+On the Vibrato tab, **Output** selects how vibrato is sent:
+
+- **Pitch bend**: a real oscillating pitch bend (about 100 messages/s) whose depth
+  follows how strongly you wobble your hand and whose speed follows how fast you
+  wobble. Needs no mapping in the synth beyond its normal pitch-wheel routing.
+  Set **Synth bend range** to the synth's pitch-bend range (Wavetable default: 2
+  semitones) so that **Depth (cents)** comes out right.
+- **CC**: one CC value following wobble strength (needs mapping in the synth).
+
+Hand position still goes out as the mod wheel (CC1) on the Mod Wheel tab.
+New file: `vibrato_pitchbend.py`.

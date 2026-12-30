@@ -38,6 +38,15 @@ class VibratoConfig:
 
     enabled: bool = True
 
+    # How vibrato is sent to the synth:
+    #   "pitchbend": a real oscillating pitch-bend (works with any synth)
+    #   "cc":        one CC value that follows how strongly the hand wobbles
+    output: str = "pitchbend"
+    depth_cents: float = 30.0          # peak pitch deviation at full wobble
+    rate_hz: float = 5.5               # LFO rate when follow_rate is off
+    follow_rate: bool = True           # use the wobble frequency measured from the hand
+    bend_range_semitones: float = 2.0  # must match the synth's pitch-bend range
+
 
 @dataclass
 class ModWheelConfig:
